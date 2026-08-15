@@ -1,0 +1,46 @@
+{
+  "provider": "unify",
+  "mode": "recorded-demo",
+  "syncedAt": "2026-08-15T13:00:00Z",
+  "accounts": [
+    {
+      "domain": "arcadialabs.ai",
+      "signals": [
+        { "type": "funding", "label": "Raised €18M Series B", "detectedDaysAgo": 8, "confidence": 0.98 },
+        { "type": "hiring", "label": "Hiring 3 growth roles", "detectedDaysAgo": 3, "confidence": 0.94 },
+        { "type": "headcount", "label": "Headcount up 16%", "detectedDaysAgo": 12, "confidence": 0.91 }
+      ],
+      "bestContact": { "name": "Elena Rossi", "title": "VP Marketing" }
+    },
+    {
+      "domain": "northstar.health",
+      "signals": [
+        { "type": "leadership", "label": "New CMO appointed", "detectedDaysAgo": 12, "confidence": 0.97 },
+        { "type": "market", "label": "DACH expansion detected", "detectedDaysAgo": 6, "confidence": 0.89 },
+        { "type": "hiring", "label": "Hiring demand generation", "detectedDaysAgo": 4, "confidence": 0.92 }
+      ],
+      "bestContact": { "name": "Jonas Klein", "title": "Chief Marketing Officer" }
+    },
+    {
+      "domain": "fluxcommerce.com",
+      "signals": [
+        { "type": "tech", "label": "Adopted Braze", "detectedDaysAgo": 19, "confidence": 0.88 },
+        { "type": "hiring", "label": "Lifecycle marketer hired", "detectedDaysAgo": 5, "confidence": 0.93 }
+      ]
+    },
+    {
+      "domain": "kitefinancial.io",
+      "signals": [
+        { "type": "hiring", "label": "Enterprise sales team growing", "detectedDaysAgo": 7, "confidence": 0.9 },
+        { "type": "tech", "label": "Added 6sense", "detectedDaysAgo": 15, "confidence": 0.86 }
+      ]
+    },
+    {
+      "domain": "morrow.energy",
+      "signals": [
+        { "type": "funding", "label": "Grant funding awarded", "detectedDaysAgo": 11, "confidence": 0.95 },
+        { "type": "market", "label": "New product page live", "detectedDaysAgo": 2, "confidence": 0.84 }
+      ]
+    }
+  ]
+}

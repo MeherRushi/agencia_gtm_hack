@@ -2,12 +2,24 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { accounts } from './src/data.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const port = Number(process.env.PORT || 8000)
 const unifyKey = process.env.UNIFY_API_KEY
 const openAIKey = process.env.OPENAI_API_KEY
 const openAIModel = process.env.OPENAI_MODEL || 'gpt-5-mini'
+const plays = [
+  { id: 'play-1', accountId: 2, name: 'DACH market-entry review', status: 'activated', owner: 'Theo Martin', estimatedValue: 56000 },
+  { id: 'play-2', accountId: 3, name: 'Lifecycle pilot', status: 'meeting_booked', owner: 'Maya Chen', estimatedValue: 42000 },
+  { id: 'play-3', accountId: 4, name: 'ABM pilot', status: 'proposal_sent', owner: 'Ravi Patel', estimatedValue: 35000 },
+  { id: 'play-4', accountId: 5, name: 'Creative refresh', status: 'activated', owner: 'Theo Martin', estimatedValue: 28000 }
+]
+const outcomes = [
+  { opportunityId: 'opp-2', accountId: 2, playLaunched: true, meetingBooked: true, proposalSent: false, dealWon: false, revenue: 0 },
+  { opportunityId: 'opp-3', accountId: 3, playLaunched: true, meetingBooked: true, proposalSent: true, dealWon: false, revenue: 0 },
+  { opportunityId: 'opp-4', accountId: 4, playLaunched: true, meetingBooked: false, proposalSent: true, dealWon: false, revenue: 0 }
+]
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' }
 
@@ -97,6 +109,53 @@ async function api(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/signals') {
     const fixture = JSON.parse(await readFile(join(root, 'demo/unify-signals.json'), 'utf8'))
     return json(res, 200, { ...fixture, mode: 'recorded-demo' })
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/accounts') {
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 100)))
+    const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))
+    const rows = accounts.slice(offset, offset + limit).map(({ message, subject, ...account }) => account)
+    return json(res, 200, { data: rows, total: accounts.length, limit, offset })
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/opportunities') {
+    const rows = accounts.filter(account => account.score >= 65).sort((a, b) => b.score - a.score).map(account => ({
+      id: `opp-${account.id}`, accountId: account.id, company: account.company, score: account.score,
+      opportunityType: account.recommendation, estimatedValue: Number(account.value.replace(/[^0-9]/g, '')) * 1000,
+      confidence: account.confidence, keySignal: account.signals[0]?.label, status: account.status || (account.score >= 80 ? 'Ready' : 'Review')
+    }))
+    return json(res, 200, { data: rows, total: rows.length })
+  }
+
+  const accountMatch = url.pathname.match(/^\/api\/accounts\/(\d+)$/)
+  if (req.method === 'GET' && accountMatch) {
+    const account = accounts.find(item => item.id === Number(accountMatch[1]))
+    return account ? json(res, 200, { data: account }) : json(res, 404, { error: 'Account not found' })
+  }
+
+  const signalMatch = url.pathname.match(/^\/api\/accounts\/(\d+)\/signals$/)
+  if (req.method === 'GET' && signalMatch) {
+    const account = accounts.find(item => item.id === Number(signalMatch[1]))
+    return account ? json(res, 200, { data: account.signals }) : json(res, 404, { error: 'Account not found' })
+  }
+
+  const contentMatch = url.pathname.match(/^\/api\/accounts\/(\d+)\/content$/)
+  if (req.method === 'GET' && contentMatch) {
+    const account = accounts.find(item => item.id === Number(contentMatch[1]))
+    return account ? json(res, 200, { data: { email: { subject: account.subject, body: account.message }, ...fallbackBrief(account) } }) : json(res, 404, { error: 'Account not found' })
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/plays') return json(res, 200, { data: plays, total: plays.length })
+  if (req.method === 'GET' && url.pathname === '/api/outcomes') return json(res, 200, { data: outcomes, total: outcomes.length })
+
+  if (req.method === 'POST' && url.pathname === '/api/plays') {
+    const input = await body(req)
+    const account = accounts.find(item => item.id === Number(input.accountId))
+    if (!account) return json(res, 404, { error: 'Account not found' })
+    if (!input.confirmed) return json(res, 400, { error: 'Explicit human approval is required' })
+    const play = { id: `play-${Date.now()}`, accountId: account.id, name: account.recommendation, status: 'activated', owner: account.owner, estimatedValue: Number(account.value.replace(/[^0-9]/g, '')) * 1000, mode: unifyKey ? 'live-ready' : 'demo' }
+    plays.unshift(play)
+    return json(res, 201, { data: play })
   }
 
   if (req.method === 'POST' && url.pathname === '/api/ai/brief') {

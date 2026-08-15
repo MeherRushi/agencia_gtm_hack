@@ -1,19 +1,19 @@
-export const accounts = [
+const heroAccounts = [
   {
-    id: 1, company: 'Arcadia Labs', domain: 'arcadialabs.ai', initials: 'AL', color: '#d9f65a',
-    industry: 'AI Infrastructure', owner: 'Maya Chen', score: 92, confidence: 'Very high', value: '€84K',
-    recommendation: 'Increase paid media budget by 30%',
-    action: 'Propose a Q4 channel expansion into LinkedIn and ABM.',
+    id: 1, company: 'Acme', domain: 'acme.example', initials: 'AC', color: '#d9f65a',
+    industry: 'B2B SaaS', owner: 'Maya Chen', score: 94, confidence: 'High', value: '€60K', status: 'Ready',
+    recommendation: 'Expand paid media and launch the France campaign',
+    action: 'Propose a 30% scope increase with a 60-day French acquisition pilot.',
     signals: [
-      { type: 'performance', label: 'ROAS sustained at 4.8×', detail: 'Above 4× for 12 consecutive weeks', points: 30, icon: '↗' },
-      { type: 'spend', label: 'Ad spend up 24%', detail: 'Month-over-month for 3 months', points: 20, icon: '€' },
-      { type: 'funding', label: 'Raised €18M Series B', detail: 'Announced 8 days ago', points: 20, icon: '◆' },
-      { type: 'hiring', label: 'Hiring 3 growth roles', detail: 'Head of Growth joined this month', points: 17, icon: '+' },
-      { type: 'headcount', label: 'Headcount up 16%', detail: 'Over the last 6 months', points: 5, icon: '◎' }
+      { type: 'spend', label: 'Ad spend up 34%', detail: 'Over the last 90 days', points: 20, icon: '€' },
+      { type: 'performance', label: 'ROAS improved 23%', detail: 'Sustained for 12 consecutive weeks', points: 30, icon: '↗' },
+      { type: 'funding', label: 'Raised €12M Series B', detail: 'Announced 8 days ago', points: 20, icon: '◆' },
+      { type: 'leadership', label: 'New CMO appointed', detail: 'Joined 12 days ago', points: 10, icon: '★' },
+      { type: 'market', label: 'France expansion detected', detail: 'French site and hiring activity launched', points: 14, icon: '◉' }
     ],
-    contact: { name: 'Elena Rossi', title: 'VP Marketing', email: 'elena@arcadialabs.ai' },
-    subject: 'A timely idea for Arcadia’s next growth phase',
-    message: `Hi Elena,\n\nArcadia’s paid campaigns have now held above 4× ROAS for twelve weeks—even as investment has increased. That, together with your Series B and the growth team you’re building, suggests there’s room to scale without sacrificing efficiency.\n\nWe see a clear opportunity to increase the paid media budget by 30% and test a focused LinkedIn ABM motion for your enterprise segment. I’ve mapped the expected impact and guardrails.\n\nWould a 30-minute strategy review next week be useful?\n\nBest,\nMaya`
+    contact: { name: 'Camille Laurent', title: 'Chief Marketing Officer', email: 'camille@acme.example' },
+    subject: 'A France growth plan built on Acme’s paid-media momentum',
+    message: `Hi Camille,\n\nAcme’s ROAS has improved 23% while ad spend increased 34%, giving us a strong base for the France expansion. Combined with the recent Series B, the timing looks right for a controlled market-entry test.\n\nWe recommend increasing paid-media scope and launching a 60-day French acquisition pilot with clear efficiency guardrails.\n\nWould a 30-minute strategy review next week be useful?\n\nBest,\nMaya`
   },
   {
     id: 2, company: 'Northstar Health', domain: 'northstar.health', initials: 'NH', color: '#96e6ff',
@@ -80,3 +80,39 @@ export const accounts = [
     message: `Hi Nora,\n\nWe noticed the early signs of creative fatigue in the current campaign, just as Morrow’s new commercial solar offer is coming online.\n\nA focused creative workshop could give the launch a stronger platform without changing the broader media plan.\n\nWould it be helpful if we brought three new campaign territories to a working session?\n\nBest,\nTheo`
   }
 ]
+
+const companyRoots = ['Aster', 'Beacon', 'Cinder', 'Drift', 'Evergreen', 'Fable', 'Grove', 'Harbor', 'Ion', 'Juniper', 'Keystone', 'Lumen', 'Meridian', 'Nimbus', 'Orchid', 'Pioneer', 'Quarry', 'Rivet', 'Summit', 'Tandem']
+const companySuffixes = ['Analytics', 'Cloud', 'Commerce', 'Digital', 'Health']
+const industries = ['B2B SaaS', 'FinTech', 'HealthTech', 'E-commerce', 'ClimateTech']
+const owners = ['Maya Chen', 'Theo Martin', 'Ravi Patel', 'Leah Byrne']
+const recommendations = ['Increase paid media budget', 'Launch a regional campaign', 'Add lifecycle marketing', 'Test an ABM pilot', 'Run a creative refresh']
+const colors = ['#d9f65a', '#96e6ff', '#ffbd80', '#d7c3ff', '#8ce3bf']
+
+const generatedAccounts = Array.from({ length: 95 }, (_, index) => {
+  const id = index + 6
+  const root = companyRoots[index % companyRoots.length]
+  const suffix = companySuffixes[Math.floor(index / companyRoots.length)]
+  const company = `${root} ${suffix}`
+  const score = index < 6 ? 80 + (index % 6) : 35 + ((id * 17) % 44)
+  const high = score >= 80
+  const emerging = score >= 65
+  const recommendation = recommendations[id % recommendations.length]
+  const valueNumber = 12 + ((id * 7) % 68)
+  return {
+    id, company, domain: `${root.toLowerCase()}-${suffix.toLowerCase()}.example`, initials: `${root[0]}${suffix[0]}`, color: colors[id % colors.length],
+    industry: industries[id % industries.length], owner: owners[id % owners.length], score,
+    confidence: high ? 'High' : emerging ? 'Medium' : 'Low', value: `€${valueNumber}K`, status: high ? 'Ready' : emerging ? 'Review' : 'Monitoring',
+    recommendation, action: `${recommendation} with a controlled 60-day test.`,
+    signals: [
+      { type: 'performance', label: `ROAS ${score > 62 ? 'improved' : 'stable'} ${8 + (id % 18)}%`, detail: 'Trailing 90-day agency performance', points: Math.min(30, 12 + (score % 19)), icon: '↗' },
+      { type: 'spend', label: `Ad spend up ${4 + (id % 27)}%`, detail: 'Compared with prior period', points: Math.min(20, 6 + (id % 15)), icon: '€' },
+      ...(emerging ? [{ type: id % 2 ? 'hiring' : 'funding', label: id % 2 ? 'Growth hiring detected' : 'Recent funding detected', detail: `${3 + (id % 24)} days ago`, points: 14 + (id % 7), icon: id % 2 ? '+' : '◆' }] : []),
+      ...(high ? [{ type: 'leadership', label: 'Senior marketing change', detail: 'Detected by external company research', points: 10, icon: '★' }] : [])
+    ],
+    contact: { name: `Alex ${root}`, title: high ? 'VP Marketing' : 'Head of Growth', email: `alex@${root.toLowerCase()}-${suffix.toLowerCase()}.example` },
+    subject: `A growth idea for ${company}`,
+    message: `Hi Alex,\n\nWe have reviewed ${company}’s recent campaign momentum and see a focused opportunity to ${recommendation.toLowerCase()}.\n\nWould a short strategy review next week be useful?\n\nBest,\n${owners[id % owners.length].split(' ')[0]}`
+  }
+})
+
+export const accounts = [...heroAccounts, ...generatedAccounts]

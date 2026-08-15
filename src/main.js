@@ -12,7 +12,8 @@ try {
 const state = {
   view: 'dashboard', selected: accounts[0], filter: 'all', query: '', modal: null,
   syncing: false, lastSync: '4 min ago', integration: null, aiBriefs: new Map(), aiLoading: false,
-  opportunities: [], plays: [], outcomes: [], stagedTasks: [], contentTab: 'email', contentDrafts: new Map(), syncResult: null
+  opportunities: [], plays: [], outcomes: [], stagedTasks: [], contentTab: 'email', contentDrafts: new Map(), syncResult: null,
+  chatOpen: false, chatLoading: false, chatMessages: [{ role: 'assistant', text: 'Ask me to rank opportunities, explain an account, or summarize signals.' }]
 }
 
 const signalMeta = {
@@ -136,8 +137,17 @@ function page() {
 }
 
 function render() {
-  document.querySelector('#app').innerHTML = `<div class="shell">${sidebar()}<main>${page()}<footer><span><i></i>${state.integration?.mode === 'live' ? 'Unify API connected' : 'Demo fallback active'}</span><span>Last synced ${state.lastSync}</span></footer></main></div><div id="toast"></div>${state.modal ? modalMarkup() : ''}`
+  document.querySelector('#app').innerHTML = `<div class="shell">${sidebar()}<main>${page()}<footer><span><i></i>${state.integration?.mode === 'live' ? 'Unify API connected' : 'Demo fallback active'}</span><span>Last synced ${state.lastSync}</span></footer></main></div><button id="chatToggle" class="chat-toggle">✦ <span>Ask GTM Copilot</span></button>${state.chatOpen ? chatMarkup() : ''}<div id="toast"></div>${state.modal ? modalMarkup() : ''}`
   bindEvents()
+}
+
+function escapeHtml(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;')
+}
+
+function chatMarkup() {
+  const live = state.integration?.mcp?.status === 'configured'
+  return `<aside class="chat-panel"><div class="chat-head"><div><small>${live ? 'LIVE UNIFY AGENT' : 'PORTFOLIO DEMO ASSISTANT'}</small><strong>GTM Copilot</strong></div><span class="chat-mode ${live ? 'live' : 'demo'}">${live ? 'Unify MCP' : 'Demo'}</span><button id="chatClose">×</button></div><div class="chat-messages">${state.chatMessages.map(message => `<article class="${message.role}"><span>${message.role === 'assistant' ? '✦' : 'You'}</span><p>${escapeHtml(message.text)}</p>${message.threadLink ? `<a href="${escapeAttr(message.threadLink)}" target="_blank" rel="noreferrer">Open Unify run ↗</a>` : ''}</article>`).join('')}${state.chatLoading ? '<article class="assistant thinking"><span>✦</span><p>Working in Unify…</p></article>' : ''}</div><div class="chat-suggestions"><button data-chat-prompt="What are my top five expansion opportunities?">Top opportunities</button><button data-chat-prompt="Why is Acme a strong opportunity right now?">Explain Acme</button><button data-chat-prompt="Summarize the funding and hiring signals.">Signal summary</button></div><form id="chatForm"><textarea id="chatInput" rows="2" placeholder="Ask about accounts, signals, or next actions…"></textarea><button ${state.chatLoading ? 'disabled' : ''}>Send →</button></form><footer>Read-only by default · no outreach is sent</footer></aside>`
 }
 
 function modalMarkup() {
@@ -177,6 +187,30 @@ function getContentPack(account) {
 function toast(message) {
   const el = document.querySelector('#toast'); if (!el) return
   el.textContent = message; el.className = 'show'; setTimeout(() => el.className = '', 2600)
+}
+
+async function pollChatRun(runId, threadLink) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, attempt < 5 ? 3000 : 6000))
+    const response = await fetch(`/api/chat/${runId}`)
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error || 'Unify run failed')
+    if (result.status === 'READY' || result.status === 'ERROR') return { ...result, threadLink: result.threadLink || threadLink }
+    if (result.status === 'CLARIFICATION_NEEDED') return { answer: 'Unify needs clarification before it can continue. Open the run to answer the pending question.', threadLink }
+  }
+  return { answer: 'The Unify run is still working. Open the run link to follow its progress.', threadLink }
+}
+
+async function sendChat(prompt) {
+  if (!prompt.trim() || state.chatLoading) return
+  state.chatMessages.push({ role: 'user', text: prompt.trim() }); state.chatLoading = true; render()
+  try {
+    const response = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
+    let result = await response.json(); if (!response.ok) throw new Error(result.error || 'Chat failed')
+    if (result.status === 'PENDING' && result.runId) result = await pollChatRun(result.runId, result.threadLink)
+    state.chatMessages.push({ role: 'assistant', text: result.answer || result.finalAnswer || 'The run completed without a text response.', threadLink: result.threadLink })
+  } catch (error) { state.chatMessages.push({ role: 'assistant', text: `I could not complete that query: ${error.message}` }) }
+  finally { state.chatLoading = false; render(); requestAnimationFrame(() => document.querySelector('.chat-messages')?.scrollTo(0, 99999)) }
 }
 
 function parseCsv(text) {
@@ -226,6 +260,11 @@ async function launchPlay() {
 }
 
 function bindEvents() {
+  document.querySelector('#chatToggle')?.addEventListener('click', () => { state.chatOpen = !state.chatOpen; render() })
+  document.querySelector('#chatClose')?.addEventListener('click', () => { state.chatOpen = false; render() })
+  document.querySelector('#chatForm')?.addEventListener('submit', event => { event.preventDefault(); sendChat(document.querySelector('#chatInput').value) })
+  document.querySelector('#chatInput')?.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendChat(event.target.value) } })
+  document.querySelectorAll('[data-chat-prompt]').forEach(el => el.onclick = () => sendChat(el.dataset.chatPrompt))
   document.querySelectorAll('[data-view]').forEach(el => el.onclick = () => { state.view = el.dataset.view; render() })
   document.querySelectorAll('[data-id]').forEach(el => el.onclick = () => { state.selected = accounts.find(a => a.id === +el.dataset.id); render() })
   document.querySelectorAll('[data-account]').forEach(el => el.onclick = () => { state.selected = accounts.find(a => a.id === +el.dataset.account); state.view = 'dashboard'; render() })

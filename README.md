@@ -62,6 +62,15 @@ The free hosted demo stores imports in the browser so they survive refreshes on 
 
 The app runs safely without a Unify key using clearly labelled assumed demo evidence. When `UNIFY_API_KEY` is configured server-side, it verifies the workspace through the Data API and enables real record/task routes. Research signals still require a Unify Agent/MCP enrichment run; the app never labels assumed evidence as live enrichment.
 
+## GTM Copilot chat
+
+The floating chat assistant has two explicit modes:
+
+- **Demo:** answers deterministic questions about the seeded portfolio.
+- **Unify MCP:** with `UNIFY_MCP_API_KEY` configured server-side, starts a read-only Unify Agent run, polls it, returns the result, and links to its Unify thread.
+
+Chat prompts are guarded against writes, paid enrichment, Play launches, enrollment, or sending. Those actions remain separate and human-approved.
+
 ## Sharing the demo
 
 - Vercel provides a permanent free URL after a one-time sign-in and deployment claim.

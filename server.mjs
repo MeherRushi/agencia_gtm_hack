@@ -7,6 +7,7 @@ import { accounts } from './src/data.js'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const port = Number(process.env.PORT || 8000)
 const unifyKey = process.env.UNIFY_API_KEY
+const unifyMcpKey = process.env.UNIFY_MCP_API_KEY || unifyKey
 const openAIKey = process.env.OPENAI_API_KEY
 const openAIModel = process.env.OPENAI_MODEL || 'gpt-5-mini'
 const plays = [
@@ -44,6 +45,41 @@ async function unify(path, options = {}) {
   const payload = await response.json().catch(() => ({ message: response.statusText }))
   if (!response.ok) throw Object.assign(new Error(payload.message || `Unify returned ${response.status}`), { status: response.status, details: payload })
   return payload
+}
+
+function decodeMcpResponse(text) {
+  const dataLines = text.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim())
+  const raw = dataLines.at(-1) || text
+  return JSON.parse(raw)
+}
+
+function unwrapMcpTool(response) {
+  if (response.error) throw Object.assign(new Error(response.error.message || 'Unify MCP error'), { status: 502 })
+  const result = response.result || {}
+  if (result.isError) throw Object.assign(new Error(result.content?.map(item => item.text).filter(Boolean).join('\n') || 'Unify tool failed'), { status: 502 })
+  if (result.structuredContent) return result.structuredContent
+  const text = result.content?.find(item => item.type === 'text')?.text
+  if (!text) return result
+  try { return JSON.parse(text) } catch { return { text } }
+}
+
+async function mcpRequest(payload, sessionId) {
+  if (!unifyMcpKey) throw Object.assign(new Error('UNIFY_MCP_API_KEY is not configured'), { status: 503 })
+  const response = await fetch('https://mcp.unifygtm.com/mcp', {
+    method: 'POST',
+    headers: { 'x-api-key': unifyMcpKey, 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(sessionId ? { 'mcp-session-id': sessionId } : {}) },
+    body: JSON.stringify(payload)
+  })
+  const text = await response.text()
+  if (!response.ok) throw Object.assign(new Error(`Unify MCP returned ${response.status}: ${text.slice(0, 300)}`), { status: response.status })
+  return { data: text ? decodeMcpResponse(text) : {}, sessionId: response.headers.get('mcp-session-id') || sessionId }
+}
+
+async function mcpTool(name, args) {
+  const initialized = await mcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agency-growth-signals', version: '1.0.0' } } })
+  await mcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }, initialized.sessionId)
+  const called = await mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, initialized.sessionId)
+  return unwrapMcpTool(called.data)
 }
 
 function fallbackBrief(account) {
@@ -114,6 +150,16 @@ function createDemoAccount(input, id = Math.max(...accounts.map(account => accou
   }
 }
 
+function demoChat(prompt) {
+  const query = prompt.toLowerCase()
+  const top = [...accounts].sort((a, b) => b.score - a.score).slice(0, 5)
+  if (/top|highest|best|priority/.test(query)) return `The five highest-priority expansion accounts are ${top.map(a => `${a.company} (${a.score}/100, ${a.value})`).join(', ')}. Acme ranks first because strong campaign performance coincides with funding, leadership, and market-expansion evidence.`
+  if (/acme|why now|explain/.test(query)) return `Acme scores 94/100. Ad spend rose 34% while ROAS improved 23%. At the same time, assumed external evidence shows a €12M funding round, a new CMO, and France expansion. Recommended action: expand paid media and launch a controlled France campaign.`
+  if (/fund|hiring|signal/.test(query)) return `${accounts.filter(a => a.signals.some(s => /funding|hiring|leadership/.includes(s.type))).length} demo accounts currently contain a funding, hiring, or leadership signal. Use “Sync Unify signals” to refresh the visible evidence batch.`
+  if (/email|linkedin|message|outreach/.test(query)) return `Open an account and choose “View content.” The editable studio includes Email, LinkedIn, Meeting agenda, Account brief, Instagram, and X/Twitter. Nothing is sent automatically.`
+  return `I can help rank opportunities, explain an account score, summarize signals, or prepare expansion content. This is the portfolio demo assistant; connect UNIFY_MCP_API_KEY to route queries to the real Unify Agent.`
+}
+
 export async function apiHandler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
   try {
@@ -139,8 +185,29 @@ async function api(req, res, url) {
       mode: unifyStatus === 'connected' ? 'live' : 'demo',
       unify: { status: unifyStatus, objectCount, role: 'records, tasks and GTM execution' },
       openai: { status: openAIKey ? 'configured' : 'fallback', model: openAIKey ? openAIModel : null },
-      mcp: { status: 'external', note: 'Unify Agent enrichment runs through an authenticated MCP client, then results are ingested here.' }
+      mcp: { status: unifyMcpKey ? 'configured' : 'demo', note: unifyMcpKey ? 'Chat queries can start authenticated Unify Agent runs.' : 'Set UNIFY_MCP_API_KEY to route chat queries to the Unify Agent.' }
     })
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/chat') {
+    const { prompt } = await body(req)
+    if (!String(prompt || '').trim()) return json(res, 400, { error: 'A message is required' })
+    if (!unifyMcpKey) return json(res, 200, { mode: 'demo', status: 'READY', answer: demoChat(String(prompt)) })
+    const guardedPrompt = `${String(prompt).trim()}\n\nSafety: This is a read-only user query from Agency Growth Signals. Do not send outreach, enroll anyone, create or update CRM records, create tasks, spend paid enrichment credits, or launch a Play. Return a concise inline answer unless the user explicitly asks for a table.`
+    const run = await mcpTool('run_agent', { prompt: guardedPrompt })
+    return json(res, 202, { mode: 'unify', status: 'PENDING', ...run })
+  }
+
+  const chatMatch = url.pathname.match(/^\/api\/chat\/([0-9a-f-]+)$/i)
+  if (req.method === 'GET' && chatMatch) {
+    if (!unifyMcpKey) return json(res, 404, { error: 'No live Unify run exists in demo mode' })
+    const runId = chatMatch[1]
+    const polled = await mcpTool('poll_agent', { runId })
+    if (polled.status === 'READY' || polled.status === 'ERROR') {
+      const result = await mcpTool('read_agent_results', { runId })
+      return json(res, 200, { mode: 'unify', runId, ...result, answer: result.finalAnswer || result.errorMessage })
+    }
+    return json(res, 200, { mode: 'unify', runId, ...polled })
   }
 
   if (req.method === 'GET' && url.pathname === '/api/signals') {

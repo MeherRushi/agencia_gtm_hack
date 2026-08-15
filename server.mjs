@@ -210,6 +210,15 @@ async function api(req, res, url) {
     return json(res, 200, { mode: 'unify', runId, ...polled })
   }
 
+  const chatAnswerMatch = url.pathname.match(/^\/api\/chat\/([0-9a-f-]+)\/answer$/i)
+  if (req.method === 'POST' && chatAnswerMatch) {
+    if (!unifyMcpKey) return json(res, 404, { error: 'No live Unify run exists in demo mode' })
+    const { answers } = await body(req)
+    if (!Array.isArray(answers) || !answers.length) return json(res, 400, { error: 'Clarification answers are required' })
+    const resumed = await mcpTool('answer_question', { runId: chatAnswerMatch[1], answers })
+    return json(res, 202, { mode: 'unify', status: 'PENDING', ...resumed })
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/signals') {
     const enriched = accounts.slice(0, 10).map(account => ({
       accountId: account.id, domain: account.domain, company: account.company,

@@ -13,7 +13,7 @@ const state = {
   view: 'dashboard', selected: accounts[0], filter: 'all', query: '', modal: null,
   syncing: false, lastSync: '4 min ago', integration: null, aiBriefs: new Map(), aiLoading: false,
   opportunities: [], plays: [], outcomes: [], stagedTasks: [], contentTab: 'email', contentDrafts: new Map(), syncResult: null,
-  chatOpen: false, chatLoading: false, chatMessages: [{ role: 'assistant', text: 'Ask me to rank opportunities, explain an account, or summarize signals.' }]
+  chatOpen: false, chatLoading: false, chatPending: null, chatMessages: [{ role: 'assistant', text: 'Ask me to rank opportunities, explain an account, or summarize signals.' }]
 }
 
 const signalMeta = {
@@ -196,7 +196,11 @@ async function pollChatRun(runId, threadLink) {
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || 'Unify run failed')
     if (result.status === 'READY' || result.status === 'ERROR') return { ...result, threadLink: result.threadLink || threadLink }
-    if (result.status === 'CLARIFICATION_NEEDED') return { answer: 'Unify needs clarification before it can continue. Open the run to answer the pending question.', threadLink }
+    if (result.status === 'CLARIFICATION_NEEDED') {
+      const questions = result.questions || []
+      const formatted = questions.map((item, index) => `${index + 1}. ${item.question}${item.options?.length ? `\nOptions: ${item.options.map(option => typeof option === 'string' ? option : option.label).join(', ')}` : ''}`).join('\n\n')
+      return { answer: `${formatted || 'Unify needs more detail.'}\n\nReply with your answer${questions.length > 1 ? 's in order, separated by |' : ''}.`, threadLink, clarification: { runId, questions } }
+    }
   }
   return { answer: 'The Unify run is still working. Open the run link to follow its progress.', threadLink }
 }
@@ -205,10 +209,19 @@ async function sendChat(prompt) {
   if (!prompt.trim() || state.chatLoading) return
   state.chatMessages.push({ role: 'user', text: prompt.trim() }); state.chatLoading = true; render()
   try {
-    const response = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
+    const pending = state.chatPending
+    const endpoint = pending ? `/api/chat/${pending.runId}/answer` : '/api/chat'
+    const segments = prompt.split('|').map(value => value.trim()).filter(Boolean)
+    const payload = pending ? { answers: pending.questions.map((item, index) => ({ question: item.question, answer: segments[index] || prompt.trim() })) } : { prompt }
+    state.chatPending = null
+    const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
     let result = await response.json(); if (!response.ok) throw new Error(result.error || 'Chat failed')
-    if (result.status === 'PENDING' && result.runId) result = await pollChatRun(result.runId, result.threadLink)
+    if (result.status === 'PENDING' && result.runId) {
+      if (result.threadLink) { state.chatMessages.push({ role: 'assistant', text: 'The Unify run is underway. I’ll post the result here when it is ready.', threadLink: result.threadLink }); render() }
+      result = await pollChatRun(result.runId, result.threadLink)
+    }
     state.chatMessages.push({ role: 'assistant', text: result.answer || result.finalAnswer || 'The run completed without a text response.', threadLink: result.threadLink })
+    if (result.clarification) state.chatPending = result.clarification
   } catch (error) { state.chatMessages.push({ role: 'assistant', text: `I could not complete that query: ${error.message}` }) }
   finally { state.chatLoading = false; render(); requestAnimationFrame(() => document.querySelector('.chat-messages')?.scrollTo(0, 99999)) }
 }

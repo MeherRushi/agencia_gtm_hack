@@ -49,4 +49,23 @@ The demo server exposes:
 - `POST /api/unify/accounts/upsert`
 - `POST /api/unify/tasks`
 
+## Adding clients
+
+Open **Client accounts** and choose either:
+
+- **Add client** for one account, or
+- **Import CSV** to paste rows containing company, domain, ROAS, spend growth, conversion growth and an assumed external signal.
+
+The free hosted demo stores imports in the browser so they survive refreshes on that device. The backend also validates and scores each row, but free serverless instances do not provide a durable database.
+
+## Unify status
+
+The app runs safely without a Unify key using clearly labelled assumed demo evidence. When `UNIFY_API_KEY` is configured server-side, it verifies the workspace through the Data API and enables real record/task routes. Research signals still require a Unify Agent/MCP enrichment run; the app never labels assumed evidence as live enrichment.
+
+## Sharing the demo
+
+- Vercel provides a permanent free URL after a one-time sign-in and deployment claim.
+- For a no-account temporary URL while the local server is running, use a tunnel such as Pinggy.
+- The deployed application defaults to demo mode unless server-side secrets are configured.
+
 All client data is synthetic. **Sync Unify signals** fetches a recorded Unify-shaped response from `demo/unify-signals.json` through the adapter in `src/unify.js`. The UI labels this as a demo connector. Replace that adapter endpoint with a server-side authenticated route for live workspace data; never expose an Unify API key in browser code.

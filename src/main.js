@@ -1,10 +1,18 @@
 import { accounts } from './data.js'
 import { getIntegrationStatus, syncUnifySignals } from './unify.js'
 
+try {
+  const saved = JSON.parse(localStorage.getItem('agency-growth-imported-accounts') || '[]')
+  for (const account of saved) if (!accounts.some(existing => existing.domain === account.domain)) {
+    account.id = Math.max(...accounts.map(existing => existing.id)) + 1
+    accounts.push(account)
+  }
+} catch { /* Ignore invalid browser-local demo data. */ }
+
 const state = {
   view: 'dashboard', selected: accounts[0], filter: 'all', query: '', modal: null,
   syncing: false, lastSync: '4 min ago', integration: null, aiBriefs: new Map(), aiLoading: false,
-  opportunities: [], plays: [], outcomes: [], stagedTasks: []
+  opportunities: [], plays: [], outcomes: [], stagedTasks: [], contentTab: 'email', contentDrafts: new Map(), syncResult: null
 }
 
 const signalMeta = {
@@ -95,7 +103,7 @@ function aiBriefMarkup(account) {
 }
 
 function accountsPage() {
-  return `${pageHeader('BOOK OF BUSINESS', 'Client accounts', '100 fictional accounts seeded for a reliable demo.', '<button class="primary" data-account="1">Open Acme →</button>')}<section class="table-card"><table><thead><tr><th>Company</th><th>Owner</th><th>Industry</th><th>Score</th><th>Opportunity</th><th>Value</th><th>Status</th></tr></thead><tbody>${accounts.map(a => `<tr data-account="${a.id}"><td><span class="mini-logo" style="--logo:${a.color}">${a.initials}</span><strong>${a.company}</strong></td><td>${a.owner}</td><td>${a.industry}</td><td><span class="score ${scoreClass(a.score)}">${a.score}</span></td><td>${a.recommendation}</td><td>${a.value}</td><td><span class="status-chip">${a.status || 'Review'}</span></td></tr>`).join('')}</tbody></table></section>`
+  return `${pageHeader('BOOK OF BUSINESS', 'Client accounts', `${accounts.length} accounts · seed data plus your browser-local imports.`, '<button class="ghost" id="csvBtn">Import CSV</button><button class="primary" id="addClientBtn">+ Add client</button>')}<section class="table-card"><table><thead><tr><th>Company</th><th>Owner</th><th>Industry</th><th>Score</th><th>Opportunity</th><th>Value</th><th>Status</th></tr></thead><tbody>${accounts.map(a => `<tr data-account="${a.id}"><td><span class="mini-logo" style="--logo:${a.color}">${a.initials}</span><strong>${a.company}</strong></td><td>${a.owner}</td><td>${a.industry}</td><td><span class="score ${scoreClass(a.score)}">${a.score}</span></td><td>${a.recommendation}</td><td>${a.value}</td><td><span class="status-chip">${a.status || 'Review'}</span></td></tr>`).join('')}</tbody></table></section>`
 }
 
 function playsPage() {
@@ -134,15 +142,77 @@ function render() {
 
 function modalMarkup() {
   const a = state.selected
-  const brief = state.aiBriefs.get(a.id)
-  if (state.modal === 'content') return `<div class="overlay"><div class="modal content-modal"><button class="close">×</button><div class="modal-kicker">GENERATED CONTENT</div><h2>${a.company} expansion pack</h2><div class="content-tabs"><button class="active">Email</button><button>LinkedIn</button><button>Meeting agenda</button><button>Account brief</button></div><label>EMAIL SUBJECT</label><div class="content-block">${a.subject}</div><label>EMAIL</label><textarea>${a.message}</textarea>${brief ? `<label>LINKEDIN MESSAGE</label><div class="content-block">${brief.linkedin}</div><label>MEETING AGENDA</label><ol>${brief.agenda.map(x => `<li>${x}</li>`).join('')}</ol><label>ACCOUNT BRIEF</label><div class="content-block">${brief.accountBrief}</div>` : '<div class="ai-note">Generate the AI explanation to unlock the full content pack.</div>'}<div class="modal-actions"><button class="ghost close">Edit later</button><button class="primary" id="modalLaunch">Approve & launch Play</button></div></div></div>`
-  if (state.modal === 'sync') return `<div class="overlay"><div class="modal scan-modal"><button class="close">×</button><div class="scan-orbit"><span>✦</span></div><div class="demo-pill">${state.integration?.mode === 'live' ? 'LIVE API' : 'DEMO FALLBACK'}</div><h2>Signal sync complete</h2><p>Checked ${accounts.length} client accounts across agency performance and external company evidence.</p><div class="scan-results"><div><strong>14</strong><span>new signals</span></div><div><strong>${highAccounts().length}</strong><span>high confidence</span></div><div><strong>${opportunityAccounts().length}</strong><span>total opportunities</span></div></div><button class="primary close">View opportunities</button></div></div>`
+  if (state.modal === 'content') {
+    const pack = getContentPack(a)
+    const tabs = [['email','Email'],['linkedin','LinkedIn'],['meeting','Meeting agenda'],['account','Account brief'],['instagram','Instagram'],['twitter','X / Twitter']]
+    const labels = { email: 'EMAIL BODY', linkedin: 'LINKEDIN MESSAGE', meeting: 'MEETING AGENDA', account: 'ACCOUNT BRIEF', instagram: 'INSTAGRAM CAPTION', twitter: 'X / TWITTER POST' }
+    return `<div class="overlay"><div class="modal content-modal"><button class="close">×</button><div class="modal-kicker">EDITABLE CONTENT STUDIO</div><h2>${a.company} expansion pack</h2><div class="content-tabs">${tabs.map(([key,label]) => `<button data-content-tab="${key}" class="${state.contentTab === key ? 'active' : ''}">${label}</button>`).join('')}</div>${state.contentTab === 'email' ? `<label>EMAIL SUBJECT</label><input id="contentSubject" class="content-input" value="${escapeAttr(pack.subject)}">` : ''}<label>${labels[state.contentTab]}</label><textarea id="contentEditor" class="content-editor">${pack[state.contentTab]}</textarea><div class="editor-foot"><span>Changes save for this session</span><span>${pack[state.contentTab].length} characters</span></div><div class="ai-note">✦ Grounded in visible account evidence · Human review required</div><div class="modal-actions"><button class="ghost" id="copyContent">Copy</button><button class="ghost close">Save draft</button><button class="primary" id="modalLaunch">Approve & launch Play</button></div></div></div>`
+  }
+  if (state.modal === 'csv') return `<div class="overlay"><div class="modal import-modal"><button class="close">×</button><div class="modal-kicker">FIRST-PARTY DATA</div><h2>Import agency clients</h2><p>Paste CSV with campaign metrics. Imported accounts persist in this browser.</p><div class="csv-help"><code>company,domain,industry,owner,roas,spend_growth,conversion_growth,estimated_value_k,external_signal</code></div><textarea id="csvInput" class="csv-editor">company,domain,industry,owner,roas,spend_growth,conversion_growth,estimated_value_k,external_signal
+Nova Works,nova-works.example,B2B SaaS,Maya Chen,4.2,28,31,52,New VP Marketing
+Terra Foods,terra-foods.example,E-commerce,Theo Martin,3.8,19,24,41,Entering the German market
+Atlas Pay,atlas-pay.example,FinTech,Ravi Patel,4.6,34,27,68,Recent Series A funding</textarea><div class="modal-actions"><button class="ghost close">Cancel</button><button class="primary" id="importCsv">Import clients</button></div></div></div>`
+  if (state.modal === 'add') return `<div class="overlay"><div class="modal"><button class="close">×</button><div class="modal-kicker">NEW CLIENT</div><h2>Add a monitored account</h2><div class="form-grid"><label>COMPANY<input id="newCompany" placeholder="Example Co"></label><label>DOMAIN<input id="newDomain" placeholder="example.com"></label><label>INDUSTRY<input id="newIndustry" value="B2B SaaS"></label><label>OWNER<input id="newOwner" value="Maya Chen"></label><label>ROAS<input id="newRoas" type="number" step="0.1" value="4.0"></label><label>SPEND GROWTH %<input id="newSpend" type="number" value="20"></label></div><div class="modal-actions"><button class="ghost close">Cancel</button><button class="primary" id="saveClient">Add client</button></div></div></div>`
+  if (state.modal === 'sync') return `<div class="overlay"><div class="modal scan-modal"><button class="close">×</button><div class="scan-orbit"><span>✦</span></div><div class="demo-pill">${state.integration?.mode === 'live' ? 'API-CONNECTED DEMO' : 'RECORDED DEMO'}</div><h2>Signal sync complete</h2><p>Matched external evidence to the current account portfolio and refreshed its recency.</p><div class="scan-results"><div><strong>${state.syncResult?.summary?.matchedAccounts || 0}</strong><span>accounts matched</span></div><div><strong>${state.syncResult?.summary?.signalsFound || 0}</strong><span>signals refreshed</span></div><div><strong>${highAccounts().length}</strong><span>high confidence</span></div></div><small class="connector-note">${state.integration?.mode === 'live' ? 'The API key is connected; enrichment evidence is still the deterministic demo batch until an Agent/MCP run is ingested.' : 'No Unify API key is configured, so this uses reliable assumed demo evidence.'}</small><button class="primary close">View refreshed evidence</button></div></div>`
   return ''
+}
+
+function escapeAttr(value) { return String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;') }
+
+function getContentPack(account) {
+  if (state.contentDrafts.has(account.id)) return state.contentDrafts.get(account.id)
+  const brief = state.aiBriefs.get(account.id)
+  const firstName = account.contact.name.split(' ')[0]
+  const pack = {
+    subject: account.subject, email: account.message,
+    linkedin: brief?.linkedin || `Hi ${firstName} — ${account.company}’s campaign momentum and recent business signals suggest a timely opportunity to ${account.recommendation.toLowerCase()}. Open to a short strategy review?`,
+    meeting: (brief?.agenda || ['Review the business change and external signals', 'Validate performance and capacity to scale', `Discuss: ${account.recommendation}`, 'Agree a test scope and next steps']).map((item, index) => `${index + 1}. ${item}`).join('\n'),
+    account: brief?.accountBrief || `${account.company} is a ${account.confidence.toLowerCase()}-confidence expansion opportunity scoring ${account.score}/100. ${account.signals.length} independent signals support ${account.recommendation.toLowerCase()}.`,
+    instagram: brief?.instagram || `${account.company} is entering its next growth chapter. Stronger campaign performance and fresh business momentum create an opportunity to ${account.recommendation.toLowerCase()}. #GrowthMarketing #AgencyGrowth`,
+    twitter: brief?.twitter || `${account.company}: campaign momentum + fresh growth signals = a timely opportunity to ${account.recommendation.toLowerCase()}.`
+  }
+  state.contentDrafts.set(account.id, pack); return pack
 }
 
 function toast(message) {
   const el = document.querySelector('#toast'); if (!el) return
   el.textContent = message; el.className = 'show'; setTimeout(() => el.className = '', 2600)
+}
+
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/).filter(Boolean)
+  if (lines.length < 2) return []
+  const parseLine = line => {
+    const cells = []; let cell = ''; let quoted = false
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i]
+      if (char === '"' && line[i + 1] === '"') { cell += '"'; i++ }
+      else if (char === '"') quoted = !quoted
+      else if (char === ',' && !quoted) { cells.push(cell.trim()); cell = '' }
+      else cell += char
+    }
+    cells.push(cell.trim()); return cells
+  }
+  const headers = parseLine(lines[0]).map(header => header.toLowerCase().replaceAll(' ', '_'))
+  return lines.slice(1).map(line => Object.fromEntries(headers.map((header, index) => [header, parseLine(line)[index] || '']))).filter(row => row.company && row.domain)
+}
+
+function saveImportedAccounts(imported) {
+  const existing = JSON.parse(localStorage.getItem('agency-growth-imported-accounts') || '[]')
+  const merged = [...existing]
+  for (const account of imported) if (!merged.some(item => item.domain === account.domain)) merged.push(account)
+  localStorage.setItem('agency-growth-imported-accounts', JSON.stringify(merged))
+}
+
+async function importClients(rows) {
+  const response = await fetch('/api/accounts/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rows }) })
+  const result = await response.json(); if (!response.ok) throw new Error(result.error)
+  for (const account of result.data) if (!accounts.some(existing => existing.domain === account.domain)) {
+    account.id = Math.max(...accounts.map(existing => existing.id)) + 1
+    accounts.push(account)
+  }
+  saveImportedAccounts(result.data)
+  state.modal = null; state.view = 'accounts'; render(); toast(`${result.imported} clients imported`)
 }
 
 async function launchPlay() {
@@ -163,6 +233,17 @@ function bindEvents() {
   document.querySelector('#search')?.addEventListener('input', e => { state.query = e.target.value; render(); document.querySelector('#search')?.focus() })
   document.querySelector('#previewBtn')?.addEventListener('click', () => { state.modal = 'content'; render() })
   document.querySelector('#contentBtn')?.addEventListener('click', () => { state.modal = 'content'; render() })
+  document.querySelector('#csvBtn')?.addEventListener('click', () => { state.modal = 'csv'; render() })
+  document.querySelector('#addClientBtn')?.addEventListener('click', () => { state.modal = 'add'; render() })
+  document.querySelectorAll('[data-content-tab]').forEach(el => el.onclick = () => { state.contentTab = el.dataset.contentTab; render() })
+  document.querySelector('#contentEditor')?.addEventListener('input', event => { const pack = getContentPack(state.selected); pack[state.contentTab] = event.target.value })
+  document.querySelector('#contentSubject')?.addEventListener('input', event => { getContentPack(state.selected).subject = event.target.value })
+  document.querySelector('#copyContent')?.addEventListener('click', async () => { await navigator.clipboard?.writeText(getContentPack(state.selected)[state.contentTab]); toast('Content copied') })
+  document.querySelector('#importCsv')?.addEventListener('click', async () => { try { await importClients(parseCsv(document.querySelector('#csvInput').value)) } catch (error) { toast(error.message) } })
+  document.querySelector('#saveClient')?.addEventListener('click', async () => {
+    const row = { company: document.querySelector('#newCompany').value, domain: document.querySelector('#newDomain').value, industry: document.querySelector('#newIndustry').value, owner: document.querySelector('#newOwner').value, roas: document.querySelector('#newRoas').value, spend_growth: document.querySelector('#newSpend').value }
+    try { await importClients([row]) } catch (error) { toast(error.message) }
+  })
   document.querySelector('#launchBtn')?.addEventListener('click', launchPlay)
   document.querySelector('#modalLaunch')?.addEventListener('click', launchPlay)
   document.querySelector('#aiBriefBtn')?.addEventListener('click', async () => {
@@ -170,7 +251,22 @@ function bindEvents() {
     try { const r = await fetch('/api/ai/brief', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: state.selected }) }); const result = await r.json(); if (!r.ok) throw new Error(result.error); state.aiBriefs.set(state.selected.id, result) }
     catch (error) { toast(error.message) } finally { state.aiLoading = false; render() }
   })
-  document.querySelector('#scanBtn')?.addEventListener('click', async () => { state.syncing = true; render(); try { await syncUnifySignals(); state.lastSync = 'just now'; state.modal = 'sync' } catch (e) { toast(e.message) } finally { state.syncing = false; render() } })
+  document.querySelector('#scanBtn')?.addEventListener('click', async () => {
+    state.syncing = true; render()
+    try {
+      const result = await syncUnifySignals(); state.syncResult = result
+      for (const enriched of result.accounts || []) {
+        const account = accounts.find(item => item.id === enriched.accountId || item.domain === enriched.domain)
+        if (!account) continue
+        for (const incoming of enriched.signals || []) {
+          const existing = account.signals.find(signal => signal.type === incoming.type && signal.label === incoming.label)
+          if (existing) existing.detail = `${existing.detail.replace(/ · synced.*$/, '')} · synced just now`
+          else account.signals.push({ ...incoming, points: incoming.points || 10, icon: incoming.icon || '◆', detail: `${incoming.detail || 'External evidence'} · synced just now` })
+        }
+      }
+      state.lastSync = 'just now'; state.modal = 'sync'
+    } catch (e) { toast(e.message) } finally { state.syncing = false; render() }
+  })
   document.querySelectorAll('.close').forEach(el => el.onclick = () => { state.modal = null; render() })
   document.querySelector('.overlay')?.addEventListener('click', e => { if (e.target.classList.contains('overlay')) { state.modal = null; render() } })
 }

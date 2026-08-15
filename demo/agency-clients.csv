@@ -1,0 +1,4 @@
+company,domain,industry,owner,roas,spend_growth,conversion_growth,estimated_value_k,external_signal,contact_name,contact_title,contact_email
+Nova Works,nova-works.example,B2B SaaS,Maya Chen,4.2,28,31,52,New VP Marketing,Jamie Park,VP Marketing,jamie@nova-works.example
+Terra Foods,terra-foods.example,E-commerce,Theo Martin,3.8,19,24,41,Entering the German market,Sofia Klein,Head of Growth,sofia@terra-foods.example
+Atlas Pay,atlas-pay.example,FinTech,Ravi Patel,4.6,34,27,68,Recent Series A funding,Noah Reed,CMO,noah@atlas-pay.example

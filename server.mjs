@@ -6,9 +6,11 @@ import { accounts } from './src/data.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const port = Number(process.env.PORT || 8000)
-const unifyKey = process.env.UNIFY_API_KEY
-const unifyMcpKey = process.env.UNIFY_MCP_API_KEY || unifyKey
-const openAIKey = process.env.OPENAI_API_KEY
+// External APIs are opt-in so inherited shell credentials can never create charges.
+const externalApisEnabled = process.env.ENABLE_EXTERNAL_APIS === 'true'
+const unifyKey = externalApisEnabled ? process.env.UNIFY_API_KEY : undefined
+const unifyMcpKey = externalApisEnabled ? (process.env.UNIFY_MCP_API_KEY || unifyKey) : undefined
+const openAIKey = externalApisEnabled ? process.env.OPENAI_API_KEY : undefined
 const openAIModel = process.env.OPENAI_MODEL || 'gpt-5-mini'
 const plays = [
   { id: 'play-1', accountId: 2, name: 'DACH market-entry review', status: 'activated', owner: 'Theo Martin', estimatedValue: 56000 },
@@ -183,9 +185,17 @@ async function api(req, res, url) {
     }
     return json(res, 200, {
       mode: unifyStatus === 'connected' ? 'live' : 'demo',
+      externalApis: externalApisEnabled ? 'enabled' : 'disabled',
       unify: { status: unifyStatus, objectCount, role: 'records, tasks and GTM execution' },
       openai: { status: openAIKey ? 'configured' : 'fallback', model: openAIKey ? openAIModel : null },
-      mcp: { status: unifyMcpKey ? 'configured' : 'demo', note: unifyMcpKey ? 'Chat queries can start authenticated Unify Agent runs.' : 'Set UNIFY_MCP_API_KEY to route chat queries to the Unify Agent.' }
+      mcp: {
+        status: unifyMcpKey ? 'configured' : 'demo',
+        note: unifyMcpKey
+          ? 'Chat queries can start authenticated Unify Agent runs.'
+          : externalApisEnabled
+            ? 'Set UNIFY_MCP_API_KEY to route chat queries to the Unify Agent.'
+            : 'External APIs are disabled; chat uses the zero-cost portfolio demo.'
+      }
     })
   }
 

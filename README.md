@@ -14,11 +14,13 @@ Then open `http://localhost:8000`.
 The Node server hosts both the frontend and backend API. Copy `.env.example` to `.env` only for reference; export secrets in your shell or deployment environment. Never commit them.
 
 ```bash
+export ENABLE_EXTERNAL_APIS=true
 export UNIFY_API_KEY='...'
 export OPENAI_API_KEY='...'
 pnpm dev
 ```
 
+- External APIs are disabled by default, even if credentials are inherited from the shell. `ENABLE_EXTERNAL_APIS=true` is required before any API call can occur.
 - `UNIFY_API_KEY` enables server-side Data and Tasks API access.
 - `OPENAI_API_KEY` enables grounded AI briefs; without it the app uses an explicitly labelled deterministic fallback.
 - External company research/enrichment is performed through Unify Agent/MCP, then ingested by the app. The Data API itself stores records but does not replace Agent research.
